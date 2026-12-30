@@ -59,10 +59,173 @@ select {
   gap: 12px;
 }
 
+.top-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.round-pill {
+  align-self: flex-start;
+  background: rgba(240, 180, 41, 0.14);
+  color: #f0b429;
+  border: 1px solid rgba(240, 180, 41, 0.28);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.hotel-filters {
+  display: flex;
+  gap: 8px;
+}
+
+.chip-btn {
+  border: 1px solid rgba(255, 247, 242, 0.16);
+  background: rgba(255, 247, 242, 0.08);
+  color: #fff7f2;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-weight: 700;
+}
+
+.chip-btn.active {
+  background: #fff8f2;
+  color: #2b1c18;
+}
+
+.hotel-price {
+  line-height: 1.25;
+  margin: 8px 0 0;
+  color: #ffe7a8;
+  font-weight: 700;
+}
+
+.booking-link {
+  display: inline-flex;
+  margin-top: 10px;
+  color: #fff8f2;
+  font-weight: 700;
+}
+
+.pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pick-card {
+  display: grid;
+  grid-template-columns: 72px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  background: rgba(255, 248, 242, 0.06);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 8px;
+}
+
+.pick-card img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+
+.pick-rank {
+  display: flex;
+  gap: 6px;
+}
+
+.pick-rank button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 248, 242, 0.12);
+  color: #fff7f2;
+  font-weight: 700;
+}
+
+.pick-rank button.active {
+  background: #f0b429;
+  color: #2b1c18;
+}
+
+.wheel-wrap {
+  position: relative;
+  width: min(280px, 78vw);
+  margin: 8px auto;
+}
+
+.wheel {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 8px solid #fff8f2;
+  box-shadow: var(--shadow);
+  transition: transform 3.2s cubic-bezier(.12,.7,.12,1);
+}
+
+.wheel-pointer {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 22px solid #f0b429;
+}
+
+.reveal-card,
+.summary-card {
+  overflow: hidden;
+  border-radius: 28px;
+  background: #fff8f2;
+  color: #2b1c18;
+  box-shadow: var(--shadow);
+}
+
+.reveal-card img,
+.summary-card img {
+  width: 100%;
+  height: 180px;
+  object-fit: cover;
+  display: block;
+}
+
+.reveal-card .body,
+.summary-card .body {
+  padding: 16px;
+}
+
+.summary-block {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.summary-block img {
+  width: 84px;
+  height: 84px;
+  border-radius: 16px;
+}
+
+.reveal-card h3,
+.summary-card h3 {
+  margin: 0 0 6px;
+  font-family: Fraunces, Georgia, serif;
+}
+
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .brand-mark {
@@ -93,8 +256,9 @@ select {
 }
 
 .brand h1 {
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
+  white-space: nowrap;
 }
 
 .ghost-btn,
@@ -279,8 +443,9 @@ main {
 
 .deck {
   position: relative;
-  height: min(62dvh, 560px);
-  min-height: 420px;
+  height: min(58dvh, 520px);
+  min-height: 400px;
+  margin-bottom: 28px;
   touch-action: none;
 }
 
@@ -394,6 +559,8 @@ main {
   justify-content: center;
   align-items: center;
   gap: 14px;
+  position: relative;
+  z-index: 6;
 }
 
 .round-btn {

@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta
       name="description"
-      content="Reis Match: swipe samen bestemmingen en ontdek jullie top 3 voor de zomervakantie."
+      content="Reis Match: kies samen land, stad en hotel voor de zomer van 2027."
     />
     <title>Reis Match</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -29,46 +29,43 @@
         <div class="brand">
           <span class="brand-mark" aria-hidden="true">✈</span>
           <div>
-            <p class="brand-kicker">Jesse &amp; Jente</p>
+            <p class="brand-kicker" id="roundKicker">Jesse &amp; Jente</p>
             <h1>Reis Match</h1>
           </div>
         </div>
-        <button class="ghost-btn hidden" id="resetBtn" type="button">Opnieuw</button>
+        <div class="top-actions">
+          <button class="ghost-btn hidden" id="historyBtn" type="button">Vorige</button>
+          <button class="ghost-btn hidden" id="resetBtn" type="button">Opnieuw</button>
+        </div>
       </header>
+
+      <div class="round-pill hidden" id="roundPill">Ronde 1/4 · Landen</div>
 
       <main>
         <section class="screen" id="screen-home" data-screen="home">
           <div class="hero-card">
-            <p class="eyebrow">Zomer samen kiezen</p>
-            <h2>Swipe. Match. Vertrek.</h2>
+            <p class="eyebrow">Zomer 2027 samen kiezen</p>
+            <h2>Vier rondes. Eén reis.</h2>
             <p class="lead">
-              Jullie weten nog niet waar de vakantie naartoe gaat. Speel dit samen,
-              elk op je eigen gsm of om de beurt op één toestel. Daarna zien jullie
-              meteen de matches en jullie gedeelde top 3.
+              Eerst landen, dan de finale, daarna steden en hotels. Speel elk op je gsm
+              en stuur de link heen en weer, of geef één toestel door. Aan het eind
+              hebben jullie een land, een plek en een hotel.
             </p>
           </div>
 
           <form class="panel" id="homeForm">
             <label class="field">
               <span>Jouw naam</span>
-              <input
-                id="nameInput"
-                name="name"
-                type="text"
-                maxlength="24"
-                autocomplete="given-name"
-                placeholder="Bijvoorbeeld Jesse"
-                required
-              />
+              <input id="nameInput" name="name" type="text" maxlength="24" autocomplete="given-name" placeholder="Bijvoorbeeld Jesse" required />
             </label>
 
             <div class="partner-banner hidden" id="partnerBanner">
-              <strong id="partnerBannerTitle">Je lief heeft al geswipet</strong>
-              <p id="partnerBannerText">Swipe zelf, daarna zien jullie de matches.</p>
+              <strong id="partnerBannerTitle">Je lief heeft al gespeeld</strong>
+              <p id="partnerBannerText">Ga verder, daarna zien jullie de volgende stap.</p>
             </div>
 
             <fieldset class="filters">
-              <legend>Filters, als je wilt</legend>
+              <legend>Filters voor de landenronde</legend>
               <label class="field">
                 <span>Max. budget</span>
                 <select id="budgetFilter">
@@ -89,55 +86,62 @@
             </fieldset>
 
             <button class="primary-btn" type="submit">Start met swipen</button>
-            <button class="secondary-btn" id="passPhoneBtn" type="button">
-              Samen op één gsm
-            </button>
+            <button class="secondary-btn" id="passPhoneBtn" type="button">Samen op één gsm</button>
             <p class="hint" id="resumeHint"></p>
           </form>
+        </section>
+
+        <section class="screen hidden" id="screen-intro" data-screen="intro">
+          <div class="hero-card">
+            <p class="eyebrow" id="introEyebrow">Ronde 1 van 4</p>
+            <h2 id="introTitle">Landen</h2>
+            <p class="lead" id="introLead"></p>
+          </div>
+          <div class="panel">
+            <button class="primary-btn" id="introStartBtn" type="button">Begin deze ronde</button>
+          </div>
         </section>
 
         <section class="screen hidden" id="screen-swipe" data-screen="swipe">
           <div class="progress-wrap">
             <div class="progress-meta">
               <span id="playerLabel">Jij</span>
-              <span id="progressLabel">1 / 48</span>
+              <span id="progressLabel">1 / 24</span>
             </div>
             <div class="progress-bar" aria-hidden="true">
               <div class="progress-fill" id="progressFill"></div>
             </div>
           </div>
 
+          <div class="hotel-filters hidden" id="hotelFilters">
+            <button class="chip-btn active" data-hotel-filter="0" type="button">Alles</button>
+            <button class="chip-btn" data-hotel-filter="1" type="button">€</button>
+            <button class="chip-btn" data-hotel-filter="2" type="button">€€</button>
+            <button class="chip-btn" data-hotel-filter="3" type="button">€€€</button>
+          </div>
+
           <div class="deck" id="deck" aria-live="polite"></div>
 
           <div class="actions">
-            <button class="round-btn undo" id="undoBtn" type="button" aria-label="Ongedaan maken">
-              ↺
-            </button>
-            <button class="round-btn nope" id="nopeBtn" type="button" aria-label="Nee">
-              ✕
-            </button>
-            <button class="round-btn super" id="superBtn" type="button" aria-label="Superlike">
-              ★
-            </button>
-            <button class="round-btn like" id="likeBtn" type="button" aria-label="Ja">
-              ♥
-            </button>
+            <button class="round-btn undo" id="undoBtn" type="button" aria-label="Ongedaan maken">↺</button>
+            <button class="round-btn nope" id="nopeBtn" type="button" aria-label="Nee">✕</button>
+            <button class="round-btn super" id="superBtn" type="button" aria-label="Superlike">★</button>
+            <button class="round-btn like" id="likeBtn" type="button" aria-label="Ja">♥</button>
           </div>
           <p class="swipe-help">Veeg naar links voor nee, naar rechts voor ja, omhoog voor superlike.</p>
         </section>
 
         <section class="screen hidden" id="screen-share" data-screen="share">
           <div class="hero-card compact">
-            <p class="eyebrow">Klaar met swipen</p>
+            <p class="eyebrow" id="shareEyebrow">Klaar met deze ronde</p>
             <h2 id="shareTitle">Stuur je resultaten door</h2>
-            <p class="lead" id="shareLead">
-              Deel deze link via WhatsApp. Als je lief ook geswipet heeft, zien jullie meteen de matches.
-            </p>
+            <p class="lead" id="shareLead">Deel deze link via WhatsApp. Jullie blijven links heen en weer sturen tot de reis rond is.</p>
           </div>
           <div class="panel">
             <p class="share-url" id="shareUrl"></p>
             <button class="primary-btn" id="shareBtn" type="button">Deel via WhatsApp</button>
             <button class="secondary-btn" id="copyBtn" type="button">Kopieer link</button>
+            <button class="secondary-btn hidden" id="shareContinueBtn" type="button">Ga verder op deze gsm</button>
             <p class="hint" id="shareStatus"></p>
           </div>
         </section>
@@ -146,55 +150,94 @@
           <div class="hero-card compact">
             <p class="eyebrow">Geef de gsm door</p>
             <h2 id="handoffTitle">Nu is het aan de ander</h2>
-            <p class="lead">
-              De eerste ronde zit erop. Geef het toestel door, vul de tweede naam in en swipe opnieuw.
-              De keuzes blijven gescheiden tot jullie allebei klaar zijn.
-            </p>
+            <p class="lead" id="handoffLead">De eerste speler is klaar met deze beurt. Geef het toestel door.</p>
           </div>
           <form class="panel" id="handoffForm">
             <label class="field">
-              <span>Naam van de tweede speler</span>
-              <input
-                id="secondNameInput"
-                type="text"
-                maxlength="24"
-                placeholder="Bijvoorbeeld Jente"
-                required
-              />
+              <span id="handoffNameLabel">Naam van de tweede speler</span>
+              <input id="secondNameInput" type="text" maxlength="24" placeholder="Bijvoorbeeld Jente" />
             </label>
-            <button class="primary-btn" type="submit">Start tweede ronde</button>
+            <button class="primary-btn" type="submit">Ga verder</button>
           </form>
         </section>
 
-        <section class="screen hidden" id="screen-match" data-screen="match">
+        <section class="screen hidden" id="screen-results" data-screen="results">
           <div class="match-hero">
-            <p class="eyebrow">Samen gekozen</p>
-            <h2>Het is een match!</h2>
-            <p class="lead" id="matchLead">Jullie likes overlappen. Dit is jullie top 3.</p>
+            <p class="eyebrow" id="resultsEyebrow">Samen gekozen</p>
+            <h2 id="resultsTitle">Het is een match!</h2>
+            <p class="lead" id="resultsLead"></p>
           </div>
-
           <div class="podium" id="podium"></div>
-
           <div class="panel">
             <h3>Volledige ranglijst</h3>
             <ol class="rank-list" id="rankList"></ol>
           </div>
-
           <div class="panel">
             <h3>Waar jullie het oneens over zijn</h3>
             <div id="disagreeList" class="disagree-list"></div>
           </div>
-
           <div class="panel">
-            <button class="primary-btn" id="shareMatchBtn" type="button">Deel de match met je lief</button>
+            <button class="primary-btn" id="toPickBtn" type="button">Kies de finale</button>
+          </div>
+        </section>
+
+        <section class="screen hidden" id="screen-pick" data-screen="pick">
+          <div class="hero-card compact">
+            <p class="eyebrow" id="pickEyebrow">De finale</p>
+            <h2 id="pickTitle">Zet jullie top 3 op volgorde</h2>
+            <p class="lead">Nummer 1 is jullie favoriet. Als jullie scores gelijk eindigen, beslist het rad.</p>
+          </div>
+          <div class="pick-list" id="pickList"></div>
+          <div class="panel">
+            <button class="primary-btn" id="pickSubmitBtn" type="button">Bevestig mijn volgorde</button>
+          </div>
+        </section>
+
+        <section class="screen hidden" id="screen-reveal" data-screen="reveal">
+          <div class="hero-card compact">
+            <p class="eyebrow" id="revealEyebrow">Uitslag</p>
+            <h2 id="revealTitle">En de winnaar is...</h2>
+            <p class="lead" id="revealLead"></p>
+          </div>
+          <div class="wheel-wrap hidden" id="wheelWrap">
+            <div class="wheel" id="wheel"></div>
+            <div class="wheel-pointer" aria-hidden="true"></div>
+          </div>
+          <article class="reveal-card hidden" id="revealCard"></article>
+          <div class="panel">
+            <button class="primary-btn hidden" id="revealNextBtn" type="button">Verder</button>
+          </div>
+        </section>
+
+        <section class="screen hidden" id="screen-end" data-screen="end">
+          <div class="hero-card compact">
+            <p class="eyebrow">Klaar om te boeken</p>
+            <h2>Onze zomer 2027</h2>
+            <p class="lead" id="endLead"></p>
+          </div>
+          <article class="summary-card" id="summaryCard"></article>
+          <div class="panel">
+            <button class="primary-btn" id="shareEndBtn" type="button">Deel onze zomer</button>
+            <button class="secondary-btn" id="downloadEndBtn" type="button">Download de kaart</button>
             <button class="secondary-btn" id="playAgainBtn" type="button">Opnieuw spelen</button>
-            <p class="hint" id="matchShareStatus"></p>
+            <p class="hint" id="endShareStatus"></p>
+          </div>
+        </section>
+
+        <section class="screen hidden" id="screen-history" data-screen="history">
+          <div class="hero-card compact">
+            <p class="eyebrow">Tot hier</p>
+            <h2>Vorige rondes</h2>
+          </div>
+          <div class="panel" id="historyBody"></div>
+          <div class="panel">
+            <button class="primary-btn" id="historyBackBtn" type="button">Terug naar het spel</button>
           </div>
         </section>
       </main>
 
       <footer class="credits">
-        Foto's: Wikimedia Commons, vrije licenties. Vliegtijden zijn richtwaarden vanaf Brussel.
+        Foto's: Wikimedia Commons. Hotels komen uit OpenStreetMap en zijn echte zaken. Prijzen zijn indicatief.
       </footer>
     </div>
 
@@ -202,6 +245,7 @@
     <div class="toast hidden" id="toast" role="status"></div>
 
     <script src="destinations.js"></script>
+    <script src="places.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
