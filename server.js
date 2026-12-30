@@ -1,8 +1,7 @@
 import { createHash, randomInt } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
-import { createServer } from "node:http";
-import { extname, join, normalize, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import express from "express";
 import { sql, withTransaction } from "./db.js";
 import {
   advanceIfReady,
@@ -24,29 +23,13 @@ import {
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const port = Number(process.env.PORT || 8080);
-const types = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".json": "application/json; charset=utf-8",
-  ".ico": "image/x-icon",
-};
+const app = express();
+
+app.disable("x-powered-by");
+app.use(express.json({ limit: "8kb" }));
 
 function hashDevice(deviceId) {
   return createHash("sha256").update(deviceId).digest("hex");
-}
-
-function send(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    "content-type": "application/json; charset=utf-8",
-    "cache-control": "no-store",
-  });
-  res.end(payload);
 }
 
 function clientIp(req) {
@@ -65,18 +48,6 @@ function sameSite(req) {
   } catch {
     return false;
   }
-}
-
-async function readBody(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > 8000) throw new Error("Verzoek is te groot.");
-    chunks.push(chunk);
-  }
-  if (!chunks.length) return {};
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 async function hitLimit(key, max, windowMs) {
@@ -116,21 +87,29 @@ function requirePlayer(room, deviceHash) {
   return index;
 }
 
-async function handleApi(req, res, url) {
+function sendError(res, error) {
+  const status = error.status || 400;
+  res.status(status).json({ error: error.message || "Er ging iets mis." });
+}
+
+app.use("/api", (req, res, next) => {
   if (req.method !== "GET" && !sameSite(req)) {
-    send(res, 403, { error: "Dit verzoek komt niet van het spel." });
+    res.status(403).json({ error: "Dit verzoek komt niet van het spel." });
     return;
   }
+  next();
+});
 
-  if (req.method === "POST" && url.pathname === "/api/rooms") {
+app.post("/api/rooms", async (req, res) => {
+  try {
     if (await hitLimit(`create:${clientIp(req)}`, 8, 60 * 60 * 1000)) {
-      send(res, 429, { error: "Te veel nieuwe spellen. Probeer straks opnieuw." });
+      res.status(429).json({ error: "Te veel nieuwe spellen. Probeer straks opnieuw." });
       return;
     }
-    const body = await readBody(req);
+    const body = req.body || {};
     const name = sanitizeName(body.name);
     if (!name || !validDeviceId(body.deviceId)) {
-      send(res, 400, { error: "Vul je naam in." });
+      res.status(400).json({ error: "Vul je naam in." });
       return;
     }
     const filters = filtersFrom(body);
@@ -159,24 +138,27 @@ async function handleApi(req, res, url) {
       }
     }
     if (!code) {
-      send(res, 503, { error: "Kon geen kamer maken. Probeer opnieuw." });
+      res.status(503).json({ error: "Kon geen kamer maken. Probeer opnieuw." });
       return;
     }
     const room = await loadRoom(sql, code, false);
-    send(res, 200, publicRoom(room, 0, Date.now()));
-    return;
+    res.json(publicRoom(room, 0, Date.now()));
+  } catch (error) {
+    sendError(res, error);
   }
+});
 
-  if (req.method === "POST" && url.pathname === "/api/rooms/join") {
+app.post("/api/rooms/join", async (req, res) => {
+  try {
     if (await hitLimit(`join:${clientIp(req)}`, 30, 10 * 60 * 1000)) {
-      send(res, 429, { error: "Te veel pogingen. Wacht even." });
+      res.status(429).json({ error: "Te veel pogingen. Wacht even." });
       return;
     }
-    const body = await readBody(req);
+    const body = req.body || {};
     const code = sanitizeCode(body.code);
     const name = sanitizeName(body.name);
     if (code.length !== 6 || !name || !validDeviceId(body.deviceId)) {
-      send(res, 400, { error: "Vul een geldige code en je naam in." });
+      res.status(400).json({ error: "Vul een geldige code en je naam in." });
       return;
     }
     const deviceHash = hashDevice(body.deviceId);
@@ -201,104 +183,87 @@ async function handleApi(req, res, url) {
       await saveRoom(query, room);
       return publicRoom(room, 1, Date.now());
     });
-    send(res, 200, view);
-    return;
+    res.json(view);
+  } catch (error) {
+    sendError(res, error);
   }
+});
 
-  const match = url.pathname.match(/^\/api\/rooms\/([A-Z0-9]{6})(?:\/(vote|undo|pick|continue))?$/);
-  if (!match) {
-    send(res, 404, { error: "Onbekend adres." });
-    return;
-  }
-  const code = match[1];
-  const action = match[2] || "";
-  const deviceId = String(req.headers["x-device-id"] || "");
-  if (!validDeviceId(deviceId)) {
-    send(res, 401, { error: "Dit toestel is niet herkend." });
-    return;
-  }
-  const deviceHash = hashDevice(deviceId);
+async function roomAction(req, res) {
+  try {
+    const code = sanitizeCode(req.params.code);
+    const action = req.params.action || "";
+    if (code.length !== 6 || (action && !["vote", "undo", "pick", "continue"].includes(action))) {
+      res.status(404).json({ error: "Onbekend adres." });
+      return;
+    }
+    const deviceId = String(req.headers["x-device-id"] || "");
+    if (!validDeviceId(deviceId)) {
+      res.status(401).json({ error: "Dit toestel is niet herkend." });
+      return;
+    }
+    const deviceHash = hashDevice(deviceId);
 
-  if (req.method === "GET" && !action) {
+    if (req.method === "GET" && !action) {
+      const view = await withTransaction(async (query) => {
+        const room = await loadRoom(query, code, true);
+        if (!room) throw Object.assign(new Error("Die kamer bestaat niet of is verlopen."), { status: 404 });
+        const index = requirePlayer(room, deviceHash);
+        advanceIfReady(room, randomInt, Date.now());
+        await saveRoom(query, room);
+        return publicRoom(room, index, Date.now());
+      });
+      res.json(view);
+      return;
+    }
+
+    if (req.method !== "POST" || !action) {
+      res.status(405).json({ error: "Die actie kan niet." });
+      return;
+    }
+    if (await hitLimit(`act:${deviceHash}`, 180, 60 * 1000)) {
+      res.status(429).json({ error: "Even rustig aan." });
+      return;
+    }
+    const body = req.body || {};
     const view = await withTransaction(async (query) => {
       const room = await loadRoom(query, code, true);
       if (!room) throw Object.assign(new Error("Die kamer bestaat niet of is verlopen."), { status: 404 });
       const index = requirePlayer(room, deviceHash);
+      if (action === "vote") applyVote(room, index, String(body.id || ""), Number(body.vote));
+      else if (action === "undo") applyUndo(room, index);
+      else if (action === "pick") applyPick(room, index, body.order);
+      else if (action === "continue") {
+        if (room.phase === "results") openPick(room);
+        else if (room.phase !== "pick") throw new Error("De top 3 is er nog niet.");
+      }
       advanceIfReady(room, randomInt, Date.now());
       await saveRoom(query, room);
       return publicRoom(room, index, Date.now());
     });
-    send(res, 200, view);
-    return;
-  }
-
-  if (req.method !== "POST" || !action) {
-    send(res, 405, { error: "Die actie kan niet." });
-    return;
-  }
-  if (await hitLimit(`act:${deviceHash}`, 180, 60 * 1000)) {
-    send(res, 429, { error: "Even rustig aan." });
-    return;
-  }
-  const body = await readBody(req);
-  const view = await withTransaction(async (query) => {
-    const room = await loadRoom(query, code, true);
-    if (!room) throw Object.assign(new Error("Die kamer bestaat niet of is verlopen."), { status: 404 });
-    const index = requirePlayer(room, deviceHash);
-    if (action === "vote") applyVote(room, index, String(body.id || ""), Number(body.vote));
-    else if (action === "undo") applyUndo(room, index);
-    else if (action === "pick") applyPick(room, index, body.order);
-    else if (action === "continue") {
-      if (room.phase === "results") openPick(room);
-      else if (room.phase !== "pick") throw new Error("De top 3 is er nog niet.");
-    }
-    advanceIfReady(room, randomInt, Date.now());
-    await saveRoom(query, room);
-    return publicRoom(room, index, Date.now());
-  });
-  send(res, 200, view);
-}
-
-function safeFile(urlPath) {
-  const decoded = decodeURIComponent(urlPath.split("?")[0]);
-  const relative = decoded === "/" ? "/index.html" : decoded;
-  const resolved = resolve(root, `.${normalize(relative)}`);
-  if (resolved !== root && !resolved.startsWith(root.endsWith("/") ? root : `${root}/`)) return null;
-  const blocked = ["/server.js", "/db.js", "/game.js", "/game-data.js", "/package.json", "/package-lock.json", "/cursor-app.json"];
-  if (blocked.includes(relative) || relative.startsWith("/migrations") || relative.startsWith("/scripts") || relative.startsWith("/.")) {
-    return null;
-  }
-  if (!existsSync(resolved) || !statSync(resolved).isFile()) return null;
-  return resolved;
-}
-
-const server = createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || "/", "http://localhost");
-    if (url.pathname.startsWith("/api/")) {
-      await handleApi(req, res, url);
-      return;
-    }
-    if (req.method !== "GET" && req.method !== "HEAD") {
-      res.writeHead(405);
-      res.end();
-      return;
-    }
-    const file = safeFile(url.pathname);
-    if (!file) {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      res.end("Niet gevonden");
-      return;
-    }
-    res.writeHead(200, { "content-type": types[extname(file)] || "application/octet-stream" });
-    if (req.method === "HEAD") res.end();
-    else createReadStream(file).pipe(res);
+    res.json(view);
   } catch (error) {
-    const status = error.status || (error instanceof SyntaxError ? 400 : 400);
-    send(res, status, { error: error.message || "Er ging iets mis." });
+    sendError(res, error);
   }
+}
+
+app.all("/api/rooms/:code", roomAction);
+app.all("/api/rooms/:code/:action", roomAction);
+
+app.use("/api", (_req, res) => {
+  res.status(404).json({ error: "Onbekend adres." });
 });
 
-server.listen(port, "0.0.0.0", () => {
-  console.log(`reis-match luistert op ${port}`);
+app.use(express.static(resolve(root, "public")));
+
+app.use((error, _req, res, _next) => {
+  sendError(res, error);
 });
+
+export default app;
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  app.listen(port, "0.0.0.0", () => {
+    console.log(`reis-match luistert op ${port}`);
+  });
+}

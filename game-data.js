@@ -3,8 +3,8 @@ import vm from "node:vm";
 
 const context = { window: {} };
 vm.createContext(context);
-vm.runInContext(readFileSync(new URL("./destinations.js", import.meta.url), "utf8"), context);
-vm.runInContext(readFileSync(new URL("./places.js", import.meta.url), "utf8"), context);
+vm.runInContext(readFileSync(new URL("./public/destinations.js", import.meta.url), "utf8"), context);
+vm.runInContext(readFileSync(new URL("./public/places.js", import.meta.url), "utf8"), context);
 
 const places = context.window.PLACES || {};
 const hotels = context.window.HOTELS || {};
