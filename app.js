@@ -90,7 +90,7 @@
 
   function emptyPlayer(name = "") {
     return {
-      name,
+      name: sanitizeName(name),
       r1: { deck: [], votes: {}, history: [], done: false },
       r2: { order: [], done: false },
       r3: { deck: [], votes: {}, history: [], done: false },
@@ -126,11 +126,28 @@
   let pickOrder = [];
   let returnScreen = "home";
 
+  function sanitizeLoadedState(saved) {
+    const clean = { ...defaultState(), ...saved };
+    clean.me = clean.me && typeof clean.me === "object" ? { ...emptyPlayer(clean.me.name), ...clean.me, name: sanitizeName(clean.me.name) } : emptyPlayer();
+    clean.partner = clean.partner && typeof clean.partner === "object" ? { ...clean.partner, name: sanitizeName(clean.partner.name) } : null;
+    if (clean.partner && !clean.partner.name) clean.partner = null;
+    clean.secondName = sanitizeName(clean.secondName);
+    clean.pendingPlayers = Array.isArray(clean.pendingPlayers)
+      ? clean.pendingPlayers.filter((player) => player && sanitizeName(player.name)).map((player) => ({ ...player, name: sanitizeName(player.name) }))
+      : [];
+    if (!knownCountry(clean.winnerCountry)) clean.winnerCountry = "";
+    if (!knownPlace(clean.winnerCountry, clean.winnerPlace)) clean.winnerPlace = "";
+    if (!knownHotel(clean.winnerPlace, clean.winnerHotel)) clean.winnerHotel = "";
+    const round = Number(clean.round);
+    clean.round = round >= 1 && round <= 4 ? round : 1;
+    return clean;
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      return { ...defaultState(), ...JSON.parse(raw) };
+      return sanitizeLoadedState(JSON.parse(raw));
     } catch {
       return defaultState();
     }
@@ -242,11 +259,11 @@
 
   function itemImage(item) {
     if (!item) return "";
-    if (item.image) return item.image;
-    if (COUNTRY_BY_ID[item.id]) return `images/${item.id}.jpg`;
+    if (item.image) return safeImageSrc(item.image);
+    if (COUNTRY_BY_ID[item.id]) return safeImageSrc(`images/${item.id}.jpg`);
     if (HOTEL_BY_ID[item.id]) {
       const place = PLACE_BY_ID[state.winnerPlace];
-      return place?.image || "";
+      return safeImageSrc(place?.image || "");
     }
     return "";
   }
@@ -256,8 +273,12 @@
   }
 
   function decodeName(value) {
-    const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
-    return decodeURIComponent(escape(atob(padded)));
+    try {
+      const padded = String(value || "").replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(value || "").length + 3) % 4);
+      return sanitizeName(decodeURIComponent(escape(atob(padded))));
+    } catch {
+      return "";
+    }
   }
 
   function votesToString(ids, votes) {
@@ -266,10 +287,36 @@
 
   function stringToVotes(ids, text) {
     const votes = {};
+    const source = String(text || "");
     ids.forEach((id, i) => {
-      votes[id] = Number(text[i] || 0);
+      const vote = Number(source[i]);
+      if (vote === 0 || vote === 1 || vote === 2) votes[id] = vote;
     });
     return votes;
+  }
+
+  function cleanOrder(text, allowedIds) {
+    const allowed = new Set(allowedIds);
+    const seen = new Set();
+    const order = [];
+    String(text || "").split(",").forEach((id) => {
+      if (!allowed.has(id) || seen.has(id) || order.length >= 3) return;
+      seen.add(id);
+      order.push(id);
+    });
+    return order;
+  }
+
+  function knownCountry(id) {
+    return Boolean(id && (COUNTRY_BY_ID[id] || PLACES[id]));
+  }
+
+  function knownPlace(countryId, placeId) {
+    return Boolean(placeId && (PLACES[countryId] || []).some((place) => place.id === placeId));
+  }
+
+  function knownHotel(placeId, hotelId) {
+    return Boolean(hotelId && (HOTELS[placeId] || []).some((hotel) => hotel.id === hotelId));
   }
 
   function packPlayer(player) {
@@ -297,12 +344,13 @@
     const parts = chunk.split("~");
     if (parts.length < 13) return null;
     const player = emptyPlayer(decodeName(parts[0] || ""));
+    if (!player.name) return null;
     const countryIds = COUNTRIES.map((c) => c.id);
     player.r1.votes = stringToVotes(countryIds, parts[1] || "");
     player.r1.done = parts[7] === "1";
     player.r1.deck = countryIds;
-    player.r2.order = parts[2] ? parts[2].split(",").filter(Boolean) : [];
-    player.r2.done = parts[8] === "1";
+    player.r2.order = cleanOrder(parts[2] || "", countryIds);
+    player.r2.done = parts[8] === "1" && player.r2.order.length === 3;
     return player;
   }
 
@@ -311,15 +359,15 @@
     const placeIds = (PLACES[countryId] || []).map((p) => p.id);
     const hotelIds = (HOTELS[placeId] || []).map((h) => h.id);
     player.r3.votes = stringToVotes(placeIds, parts[3] || "");
-    player.r3.done = parts[9] === "1";
+    player.r3.done = parts[9] === "1" && placeIds.length > 0;
     player.r3.deck = placeIds;
-    player.r3f.order = parts[4] ? parts[4].split(",").filter(Boolean) : [];
-    player.r3f.done = parts[10] === "1";
+    player.r3f.order = cleanOrder(parts[4] || "", placeIds);
+    player.r3f.done = parts[10] === "1" && player.r3f.order.length === 3;
     player.r4.votes = stringToVotes(hotelIds, parts[5] || "");
-    player.r4.done = parts[11] === "1";
+    player.r4.done = parts[11] === "1" && hotelIds.length > 0;
     player.r4.deck = hotelIds;
-    player.r4f.order = parts[6] ? parts[6].split(",").filter(Boolean) : [];
-    player.r4f.done = parts[12] === "1";
+    player.r4f.order = cleanOrder(parts[6] || "", hotelIds);
+    player.r4f.done = parts[12] === "1" && player.r4f.order.length === 3;
     return player;
   }
 
@@ -341,13 +389,20 @@
   function decodeState(payload) {
     try {
       const padded = payload.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((payload.length + 3) % 4);
+      if (String(payload || "").length > 8000) return null;
       const raw = decodeURIComponent(escape(atob(padded)));
       const parts = raw.split("|");
       if (parts[0] !== "RM2") return null;
-      const round = Number(parts[1] || 1);
-      const winnerCountry = parts[2] || "";
-      const winnerPlace = parts[3] || "";
-      const winnerHotel = parts[4] || "";
+      const roundNumber = Number(parts[1] || 1);
+      const round = roundNumber >= 1 && roundNumber <= 4 ? roundNumber : 1;
+      let winnerCountry = knownCountry(parts[2]) ? parts[2] : "";
+      let winnerPlace = knownPlace(winnerCountry, parts[3]) ? parts[3] : "";
+      let winnerHotel = knownHotel(winnerPlace, parts[4]) ? parts[4] : "";
+      if (!winnerCountry) {
+        winnerPlace = "";
+        winnerHotel = "";
+      }
+      if (!winnerPlace) winnerHotel = "";
       const p1 = unpackPlayer(parts[5] || "");
       const p2 = parts[6] ? unpackPlayer(parts[6]) : null;
       if (!p1) return null;
@@ -486,46 +541,47 @@
 
   function countryCard(item) {
     return `
-      <div class="card-title"><span class="flag">${item.flag}</span><h2>${item.name}</h2></div>
-      <p class="card-blurb">${item.blurb}</p>
+      <div class="card-title"><span class="flag">${escapeHtml(item.flag)}</span><h2>${escapeHtml(item.name)}</h2></div>
+      <p class="card-blurb">${escapeHtml(item.blurb)}</p>
       <div class="meta-row">
-        <span class="chip">✈ ${item.flightLabel} vanaf Brussel</span>
-        <span class="chip">${item.weather}</span>
-        <span class="chip">${budgetLabel(item.budget)}</span>
+        <span class="chip">✈ ${escapeHtml(item.flightLabel)} vanaf Brussel</span>
+        <span class="chip">${escapeHtml(item.weather)}</span>
+        <span class="chip">${escapeHtml(budgetLabel(item.budget))}</span>
       </div>
-      <div class="tag-row" style="margin-top:8px">${item.vibes.map((v) => `<span class="chip">${v}</span>`).join("")}</div>
+      <div class="tag-row" style="margin-top:8px">${(item.vibes || []).map((v) => `<span class="chip">${escapeHtml(v)}</span>`).join("")}</div>
     `;
   }
 
   function placeCard(item) {
     return `
-      <div class="card-title"><h2>${item.name}</h2></div>
-      <p class="card-blurb">${item.blurb}</p>
-      <p class="card-blurb">${item.summer}</p>
-      <div class="tag-row">${item.vibes.map((v) => `<span class="chip">${v}</span>`).join("")}</div>
+      <div class="card-title"><h2>${escapeHtml(item.name)}</h2></div>
+      <p class="card-blurb">${escapeHtml(item.blurb)}</p>
+      <p class="card-blurb">${escapeHtml(item.summer)}</p>
+      <div class="tag-row">${(item.vibes || []).map((v) => `<span class="chip">${escapeHtml(v)}</span>`).join("")}</div>
     `;
   }
 
   function hotelCard(item) {
-    const booking = `https://www.booking.com/searchresults.nl.html?ss=${encodeURIComponent(item.bookingQuery)}`;
+    const booking = `https://www.booking.com/searchresults.nl.html?ss=${encodeURIComponent(item.bookingQuery || item.name || "")}`;
+    const stars = Math.max(0, Math.min(5, Math.round(safeNumber(item.stars))));
     return `
       <div class="card-title"><h2>${escapeHtml(item.name)}</h2></div>
-      <p class="card-blurb">${"★".repeat(item.stars)} · ${escapeHtml(item.area)}</p>
+      <p class="card-blurb">${"★".repeat(stars)} · ${escapeHtml(item.area)}</p>
       <div class="meta-row">
-        <span class="chip">${budgetLabel(item.budget)}</span>
+        <span class="chip">${escapeHtml(budgetLabel(item.budget))}</span>
         <span class="chip">indicatief</span>
       </div>
-      <p class="hotel-price">€${item.priceMin}–${item.priceMax} per nacht voor 2, juli/augustus · indicatief</p>
-      <div class="tag-row" style="margin-top:8px">${item.highlights.map((v) => `<span class="chip">${v}</span>`).join("")}</div>
-      <a class="booking-link" href="${booking}" target="_blank" rel="noopener">Zoek op Booking.com</a>
+      <p class="hotel-price">€${safeNumber(item.priceMin)}–${safeNumber(item.priceMax)} per nacht voor 2, juli/augustus · indicatief</p>
+      <div class="tag-row" style="margin-top:8px">${(item.highlights || []).map((v) => `<span class="chip">${escapeHtml(v)}</span>`).join("")}</div>
+      <a class="booking-link" href="${escapeHtml(booking)}" target="_blank" rel="noopener">Zoek op Booking.com</a>
     `;
   }
 
   function cardHtml(item, depth) {
     const body = state.round === 1 ? countryCard(item) : state.round === 3 ? placeCard(item) : hotelCard(item);
     return `
-      <article class="card" data-id="${item.id}" style="z-index:${10 - depth}; transform: translateY(${depth * 10}px) scale(${1 - depth * 0.04});">
-        <img src="${itemImage(item)}" alt="${item.name}" draggable="false" />
+      <article class="card" data-id="${escapeHtml(item.id)}" style="z-index:${10 - depth}; transform: translateY(${depth * 10}px) scale(${1 - depth * 0.04});">
+        <img src="${escapeHtml(itemImage(item))}" alt="${escapeHtml(item.name)}" draggable="false" />
         <div class="card-shade"></div>
         <div class="stamp nee">NEE</div>
         <div class="stamp ja">JA</div>
@@ -776,24 +832,24 @@
       if (!row) return "<div></div>";
       const place = index === 1 ? 1 : index === 0 ? 2 : 3;
       return `<article class="podium-slot ${place === 1 ? "first" : ""}">
-        <img src="${itemImage(row.item)}" alt="${row.item.name}" />
+        <img src="${escapeHtml(itemImage(row.item))}" alt="${escapeHtml(row.item.name)}" />
         <p class="place">${place}</p>
-        <h3>${row.item.flag || ""} ${row.item.name}</h3>
-        <p>${row.mutual ? "Match" : "Dichtbij"} · ${row.total} pt</p>
+        <h3>${escapeHtml(row.item.flag || "")} ${escapeHtml(row.item.name)}</h3>
+        <p>${row.mutual ? "Match" : "Dichtbij"} · ${safeNumber(row.total)} pt</p>
       </article>`;
     }).join("");
     els.rankList.innerHTML = ranked.slice(0, 12).map((row, index) => `
       <li class="rank-item">
-        <img src="${itemImage(row.item)}" alt="" />
+        <img src="${escapeHtml(itemImage(row.item))}" alt="" />
         <div>
-          <strong>${index + 1}. ${row.item.flag || ""} ${row.item.name}</strong>
-          <span>${state.me.name}: ${voteWord(row.voteA)} · ${state.partner.name}: ${voteWord(row.voteB)}</span>
+          <strong>${index + 1}. ${escapeHtml(row.item.flag || "")} ${escapeHtml(row.item.name)}</strong>
+          <span>${escapeHtml(state.me.name)}: ${escapeHtml(voteWord(row.voteA))} · ${escapeHtml(state.partner.name)}: ${escapeHtml(voteWord(row.voteB))}</span>
         </div>
-        <span class="score-pill">${row.total} pt</span>
+        <span class="score-pill">${safeNumber(row.total)} pt</span>
       </li>`).join("");
     const disagreements = ranked.filter((row) => liked(row.voteA) !== liked(row.voteB));
     els.disagreeList.innerHTML = disagreements.length
-      ? disagreements.map((row) => `<div class="disagree-item"><img src="${itemImage(row.item)}" alt="" /><div><strong>${row.item.name}</strong><span>${state.me.name}: ${voteWord(row.voteA)} · ${state.partner.name}: ${voteWord(row.voteB)}</span></div></div>`).join("")
+      ? disagreements.map((row) => `<div class="disagree-item"><img src="${escapeHtml(itemImage(row.item))}" alt="" /><div><strong>${escapeHtml(row.item.name)}</strong><span>${escapeHtml(state.me.name)}: ${escapeHtml(voteWord(row.voteA))} · ${escapeHtml(state.partner.name)}: ${escapeHtml(voteWord(row.voteB))}</span></div></div>`).join("")
       : `<p class="empty-note">Mooi zo: bij de likes zaten jullie op dezelfde golflengte.</p>`;
     els.toPickBtn.textContent = state.round === 1 ? "Naar de landenfinale" : state.round === 3 ? "Naar de stedenfinale" : "Naar de hotelfinale";
     launchConfetti();
@@ -811,9 +867,9 @@
   function drawPick(options) {
     els.pickList.innerHTML = options.map((item) => {
       const rank = pickOrder.indexOf(item.id) + 1;
-      return `<article class="pick-card" data-id="${item.id}">
-        <img src="${itemImage(item)}" alt="${item.name}" />
-        <div><strong>${item.flag || ""} ${item.name}</strong><div class="hint">Tik 1, 2 of 3</div></div>
+      return `<article class="pick-card" data-id="${escapeHtml(item.id)}">
+        <img src="${escapeHtml(itemImage(item))}" alt="${escapeHtml(item.name)}" />
+        <div><strong>${escapeHtml(item.flag || "")} ${escapeHtml(item.name)}</strong><div class="hint">Tik 1, 2 of 3</div></div>
         <div class="pick-rank">
           ${[1, 2, 3].map((n) => `<button type="button" data-rank="${n}" class="${rank === n ? "active" : ""}">${n}</button>`).join("")}
         </div>
@@ -939,7 +995,7 @@
   function showRevealCard(item) {
     els.revealTitle.textContent = "En de winnaar is...";
     els.revealCard.classList.remove("hidden");
-    els.revealCard.innerHTML = `<img src="${itemImage(item)}" alt="${item.name}" /><div class="body"><h3>${item.flag || ""} ${item.name}</h3><p>${item.blurb || item.area || ""}</p></div>`;
+    els.revealCard.innerHTML = `<img src="${escapeHtml(itemImage(item))}" alt="${escapeHtml(item.name)}" /><div class="body"><h3>${escapeHtml(item.flag || "")} ${escapeHtml(item.name)}</h3><p>${escapeHtml(item.blurb || item.area || "")}</p></div>`;
     els.revealNextBtn.classList.remove("hidden");
     els.revealNextBtn.textContent = state.round === 4 ? "Naar onze zomer" : "Volgende ronde";
     launchConfetti();
@@ -990,11 +1046,11 @@
     showScreen("end");
     els.endLead.textContent = `${state.me.name} en ${state.partner?.name || "jullie twee"}, dit is jullie reis.`;
     els.summaryCard.innerHTML = `
-      <img src="${itemImage(country)}" alt="${country?.name || ""}" />
+      <img src="${escapeHtml(itemImage(country))}" alt="${escapeHtml(country?.name || "")}" />
       <div class="body">
-        <h3>${country?.flag || ""} ${country?.name || ""}</h3>
-        <div class="summary-block"><img src="${itemImage(place)}" alt="" /><div><strong>${place?.name || ""}</strong><p class="hint">${place?.blurb || ""}</p></div></div>
-        <div class="summary-block"><img src="${itemImage(hotel) || itemImage(place)}" alt="" /><div><strong>${hotel?.name || ""}</strong><p class="hint">${budgetLabel(hotel?.budget)} · ${"★".repeat(hotel?.stars || 0)} · indicatief €${hotel?.priceMin}–${hotel?.priceMax}</p></div></div>
+        <h3>${escapeHtml(country?.flag || "")} ${escapeHtml(country?.name || "")}</h3>
+        <div class="summary-block"><img src="${escapeHtml(itemImage(place))}" alt="" /><div><strong>${escapeHtml(place?.name || "")}</strong><p class="hint">${escapeHtml(place?.blurb || "")}</p></div></div>
+        <div class="summary-block"><img src="${escapeHtml(itemImage(hotel) || itemImage(place))}" alt="" /><div><strong>${escapeHtml(hotel?.name || "")}</strong><p class="hint">${escapeHtml(budgetLabel(hotel?.budget))} · ${"★".repeat(Math.max(0, Math.min(5, Math.round(safeNumber(hotel?.stars)))))} · indicatief €${safeNumber(hotel?.priceMin)}–${safeNumber(hotel?.priceMax)}</p></div></div>
       </div>`;
     launchConfetti();
   }
@@ -1005,9 +1061,9 @@
     const place = PLACE_BY_ID[state.winnerPlace];
     const hotel = HOTEL_BY_ID[state.winnerHotel];
     els.historyBody.innerHTML = `
-      <p><strong>Land:</strong> ${country ? country.name : "nog niet gekozen"}</p>
-      <p><strong>Plek:</strong> ${place ? place.name : "nog niet gekozen"}</p>
-      <p><strong>Hotel:</strong> ${hotel ? hotel.name : "nog niet gekozen"}</p>
+      <p><strong>Land:</strong> ${escapeHtml(country ? country.name : "nog niet gekozen")}</p>
+      <p><strong>Plek:</strong> ${escapeHtml(place ? place.name : "nog niet gekozen")}</p>
+      <p><strong>Hotel:</strong> ${escapeHtml(hotel ? hotel.name : "nog niet gekozen")}</p>
     `;
     showScreen("history");
   }
@@ -1155,11 +1211,29 @@
   }
 
   function escapeHtml(value) {
-    return String(value || "")
+    return String(value ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function sanitizeName(value) {
+    return String(value ?? "")
+      .replace(/[\u0000-\u001F\u007F]/g, "")
+      .trim()
+      .slice(0, 24);
+  }
+
+  function safeImageSrc(value) {
+    const src = String(value || "");
+    return /^images\/[a-z0-9._-]+\.jpg$/i.test(src) ? src : "";
+  }
+
+  function safeNumber(value, fallback = 0) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : fallback;
   }
 
   function syncPassPlayers() {
@@ -1189,7 +1263,7 @@
 
   els.homeForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const name = els.nameInput.value.trim();
+    const name = sanitizeName(els.nameInput.value);
     if (!name) return;
     state.filters.maxBudget = Number(els.budgetFilter.value);
     state.filters.maxFlight = Number(els.flightFilter.value);
@@ -1216,7 +1290,7 @@
   });
 
   els.passPhoneBtn.addEventListener("click", () => {
-    const name = els.nameInput.value.trim();
+    const name = sanitizeName(els.nameInput.value);
     if (!name) {
       toast("Vul eerst je naam in.");
       return;
@@ -1236,7 +1310,7 @@
     event.preventDefault();
     if (state.passSeat === 2) {
       if (!state.secondName) {
-        const name = els.secondNameInput.value.trim();
+        const name = sanitizeName(els.secondNameInput.value);
         if (!name) {
           toast("Vul de tweede naam in.");
           return;
