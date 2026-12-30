@@ -47,9 +47,9 @@
             <p class="eyebrow">Zomer 2027 samen kiezen</p>
             <h2>Vier rondes. Eén reis.</h2>
             <p class="lead">
-              Eerst landen, dan de finale, daarna steden en hotels. Speel elk op je gsm
-              en stuur de link heen en weer, of geef één toestel door. Aan het eind
-              hebben jullie een land, een plek en een hotel.
+              Eerst landen, dan de finale, daarna steden en hotels. Speel elk op je eigen gsm
+              in dezelfde kamer, of geef één toestel door. Aan het eind hebben jullie
+              een land, een plek en een hotel.
             </p>
           </div>
 
@@ -85,10 +85,46 @@
               </label>
             </fieldset>
 
-            <button class="primary-btn" type="submit">Start met swipen</button>
+            <button class="primary-btn" type="submit">Nieuw spel</button>
+            <button class="secondary-btn" id="joinOpenBtn" type="button">Meedoen</button>
             <button class="secondary-btn" id="passPhoneBtn" type="button">Samen op één gsm</button>
             <p class="hint" id="resumeHint"></p>
           </form>
+        </section>
+
+        <section class="screen hidden" id="screen-join" data-screen="join">
+          <div class="hero-card compact">
+            <p class="eyebrow">Meedoen</p>
+            <h2>Vul de kamercode in</h2>
+            <p class="lead">Je lief heeft een code of een link gestuurd. Daarna spelen jullie tegelijk, elk op je eigen gsm.</p>
+          </div>
+          <form class="panel" id="joinForm">
+            <label class="field">
+              <span>Kamercode</span>
+              <input id="joinCodeInput" type="text" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="Bijvoorbeeld MGFQH3" required />
+            </label>
+            <label class="field">
+              <span>Jouw naam</span>
+              <input id="joinNameInput" type="text" maxlength="24" autocomplete="given-name" placeholder="Bijvoorbeeld Jente" required />
+            </label>
+            <button class="primary-btn" type="submit">Doe mee</button>
+            <button class="secondary-btn" id="joinBackBtn" type="button">Terug</button>
+          </form>
+        </section>
+
+        <section class="screen hidden" id="screen-wait" data-screen="wait">
+          <div class="hero-card compact">
+            <p class="eyebrow">Kamer open</p>
+            <h2 id="waitTitle">Wachten op je lief…</h2>
+            <p class="lead">Stuur de code of de link één keer door. Daarna lopen jullie schermen vanzelf gelijk.</p>
+          </div>
+          <div class="panel wait-panel">
+            <p class="room-code" id="roomCodeLabel"></p>
+            <p class="share-url" id="joinUrl"></p>
+            <button class="primary-btn" id="shareJoinBtn" type="button">Deel via WhatsApp</button>
+            <button class="secondary-btn" id="copyJoinBtn" type="button">Kopieer link</button>
+            <p class="hint" id="waitStatus"></p>
+          </div>
         </section>
 
         <section class="screen hidden" id="screen-intro" data-screen="intro">
@@ -108,6 +144,7 @@
               <span id="playerLabel">Jij</span>
               <span id="progressLabel">1 / 24</span>
             </div>
+            <p class="partner-progress hidden" id="partnerProgress"></p>
             <div class="progress-bar" aria-hidden="true">
               <div class="progress-fill" id="progressFill"></div>
             </div>

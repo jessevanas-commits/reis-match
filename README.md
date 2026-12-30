@@ -7,6 +7,6 @@ Swipespel in vier rondes om samen land, plek en hotel te kiezen voor de zomer va
 3. Swipe steden en dorpjes, opnieuw met top 3 en finale.
 4. Swipe echte hotels, met prijsklasse, indicatieve prijs en een Booking.com-link.
 
-Speel elk op je gsm en stuur de link heen en weer, of geef één toestel door. De deellink gebruikt altijd het adres van de pagina die je open hebt.
+Maak een kamer met Nieuw spel en stuur de code of de link één keer door. Daarna spelen jullie tegelijk, elk op je eigen gsm, en de schermen lopen vanzelf gelijk. Samen op één gsm blijft mogelijk.
 
 De landenlijst is ingekort tot 20 bestemmingen, zodat elke winnaar echte plekken en hotels heeft. Prijzen op de hotelkaarten zijn indicatief.

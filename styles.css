@@ -400,6 +400,25 @@ main {
   margin: 10px 0 0;
 }
 
+.room-code {
+  margin: 0 0 12px;
+  text-align: center;
+  font-family: Fraunces, Georgia, serif;
+  font-size: 48px;
+  letter-spacing: 0.12em;
+}
+
+.partner-progress {
+  margin: 8px 0 0;
+  color: #f0c9b8;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wait-panel {
+  text-align: center;
+}
+
 .partner-banner {
   background: rgba(240, 180, 41, 0.12);
   border: 1px solid rgba(240, 180, 41, 0.28);

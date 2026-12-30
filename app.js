@@ -28,6 +28,18 @@
     budgetFilter: document.getElementById("budgetFilter"),
     flightFilter: document.getElementById("flightFilter"),
     passPhoneBtn: document.getElementById("passPhoneBtn"),
+    joinOpenBtn: document.getElementById("joinOpenBtn"),
+    joinForm: document.getElementById("joinForm"),
+    joinCodeInput: document.getElementById("joinCodeInput"),
+    joinNameInput: document.getElementById("joinNameInput"),
+    joinBackBtn: document.getElementById("joinBackBtn"),
+    waitTitle: document.getElementById("waitTitle"),
+    roomCodeLabel: document.getElementById("roomCodeLabel"),
+    joinUrl: document.getElementById("joinUrl"),
+    shareJoinBtn: document.getElementById("shareJoinBtn"),
+    copyJoinBtn: document.getElementById("copyJoinBtn"),
+    waitStatus: document.getElementById("waitStatus"),
+    partnerProgress: document.getElementById("partnerProgress"),
     partnerBanner: document.getElementById("partnerBanner"),
     partnerBannerTitle: document.getElementById("partnerBannerTitle"),
     partnerBannerText: document.getElementById("partnerBannerText"),
@@ -604,7 +616,14 @@
     els.progressLabel.textContent = `${doneCount + 1} / ${swipe.deck.length}`;
     els.progressFill.style.width = `${(doneCount / swipe.deck.length) * 100}%`;
     els.undoBtn.disabled = swipe.history.length === 0;
-    els.hotelFilters.classList.toggle("hidden", state.round !== 4);
+    els.hotelFilters.classList.toggle("hidden", state.round !== 4 || state.mode === "room");
+    if (state.mode === "room" && state.partner?.name) {
+      const total = currentSwipe().deck.length;
+      els.partnerProgress.classList.remove("hidden");
+      els.partnerProgress.textContent = `${state.partner.name}: ${state.partner.progress || 0}/${total}`;
+    } else {
+      els.partnerProgress.classList.add("hidden");
+    }
     const visible = remaining.slice(0, 3).map(itemById).filter(Boolean);
     els.deck.innerHTML = [...visible].reverse().map((item, index) => cardHtml(item, visible.length - 1 - index)).join("");
     const card = topCard();
@@ -691,6 +710,7 @@
     swipe.votes[id] = vote;
     swipe.history.push(id);
     saveState();
+    if (state.mode === "room") roomRequest("vote", { id, vote }).catch((error) => toast(error.message));
     setTimeout(() => {
       animating = false;
       renderSwipe();
@@ -704,6 +724,7 @@
     const id = swipe.history.pop();
     delete swipe.votes[id];
     saveState();
+    if (state.mode === "room") roomRequest("undo", {}).catch((error) => toast(error.message));
     renderSwipe();
   }
 
@@ -714,6 +735,10 @@
   }
 
   function afterLocalTurn() {
+    if (state.mode === "room") {
+      renderShare();
+      return;
+    }
     if (state.mode === "pass") {
       if (state.passSeat === 1) {
         state.passA = JSON.parse(JSON.stringify(state.me));
@@ -763,6 +788,17 @@
 
   function renderShare() {
     showScreen("share");
+    if (state.mode === "room") {
+      els.shareUrl.textContent = "";
+      els.shareTitle.textContent = state.partner?.name ? `Wachten tot ${state.partner.name} klaar is` : "Wachten op je lief";
+      els.shareLead.textContent = "Jullie scherm gaat vanzelf verder zodra jullie allebei klaar zijn.";
+      els.shareBtn.classList.add("hidden");
+      els.copyBtn.classList.add("hidden");
+      els.shareContinueBtn.classList.add("hidden");
+      return;
+    }
+    els.shareBtn.classList.remove("hidden");
+    els.copyBtn.classList.remove("hidden");
     els.shareUrl.textContent = shareUrl();
     els.shareTitle.textContent = `${state.me.name}, jouw beurt zit erop`;
     els.shareLead.textContent = "Stuur deze link naar je lief. Als die terugstuurt, gaan jullie samen verder.";
@@ -815,6 +851,9 @@
   }
 
   function topThree() {
+    if (state.mode === "room" && state.roomTop3?.length) {
+      return state.roomTop3.map((id) => ({ item: itemById(id) })).filter((row) => row.item);
+    }
     if (state.round === 2) return topThreeFromRound1();
     const ranked = currentRanked();
     const mutuals = ranked.filter((row) => row.mutual);
@@ -897,6 +936,11 @@
     pick.order = [...pickOrder];
     pick.done = true;
     saveState();
+    if (state.mode === "room") {
+      roomRequest("pick", { order: pick.order }).then(applyRoomView).catch((error) => toast(error.message));
+      renderShare();
+      return;
+    }
     afterLocalTurn();
   }
 
@@ -996,7 +1040,7 @@
     els.revealTitle.textContent = "En de winnaar is...";
     els.revealCard.classList.remove("hidden");
     els.revealCard.innerHTML = `<img src="${escapeHtml(itemImage(item))}" alt="${escapeHtml(item.name)}" /><div class="body"><h3>${escapeHtml(item.flag || "")} ${escapeHtml(item.name)}</h3><p>${escapeHtml(item.blurb || item.area || "")}</p></div>`;
-    els.revealNextBtn.classList.remove("hidden");
+    if (state.mode !== "room") els.revealNextBtn.classList.remove("hidden");
     els.revealNextBtn.textContent = state.round === 4 ? "Naar onze zomer" : "Volgende ronde";
     launchConfetti();
   }
@@ -1150,6 +1194,8 @@
   }
 
   function resetAll() {
+    stopPolling();
+    localStorage.removeItem("reis-match-room");
     state = defaultState();
     saveState();
     history.replaceState({}, "", location.pathname);
@@ -1249,7 +1295,213 @@
     if (state.passB) state.partner = JSON.parse(JSON.stringify(state.passB));
   }
 
+  const ROOM_KEY = "reis-match-room";
+  const DEVICE_KEY = "reis-match-device";
+  let pollTimer = 0;
+  let roomBusy = false;
+  let lastRevealKey = "";
+  const toastedMatches = new Set();
+
+  function sanitizeRoomCode(value) {
+    return String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
+  }
+
+  function deviceId() {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!/^[a-f0-9]{32}$/.test(id || "")) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      id = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  }
+
+  async function roomFetch(path, body) {
+    const response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: {
+        "content-type": "application/json",
+        "x-device-id": deviceId(),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Het spel kon niet synchroniseren.");
+    return data;
+  }
+
+  function roomRequest(action, body) {
+    const code = localStorage.getItem(ROOM_KEY);
+    return roomFetch(`/api/rooms/${code}/${action}`, body);
+  }
+
+  function joinLink(code) {
+    const url = new URL(location.href);
+    url.search = "";
+    url.hash = "";
+    url.searchParams.set("room", code);
+    return url.toString();
+  }
+
+  function showWait(view) {
+    showScreen("wait");
+    els.roomCodeLabel.textContent = view.code;
+    els.joinUrl.textContent = joinLink(view.code);
+    els.waitTitle.textContent = "Wachten op je lief…";
+    els.waitStatus.textContent = "";
+  }
+
+  function swipeBucket() {
+    if (state.round === 3) return state.me.r3;
+    if (state.round === 4) return state.me.r4;
+    return state.me.r1;
+  }
+
+  function applyRoomView(view) {
+    if (!view || !view.code) return;
+    state.mode = "room";
+    state.round = view.round;
+    state.winnerCountry = view.winnerCountry || "";
+    state.winnerPlace = view.winnerPlace || "";
+    state.winnerHotel = view.winnerHotel || "";
+    state.me.name = view.me.name;
+    state.partner = view.partner ? { name: view.partner.name, progress: view.partner.progress, votes: view.partner.votes || {} } : null;
+    state.roomTop3 = view.top3 || [];
+    localStorage.setItem(ROOM_KEY, view.code);
+
+    if (view.phase === "lobby" || view.waitingForPartner) {
+      showWait(view);
+      return;
+    }
+
+    if (view.phase === "swipe") {
+      state.awaitingFinal = false;
+      const swipe = swipeBucket();
+      const sameDeck = swipe.deck.join("|") === view.deck.join("|");
+      if (!sameDeck) {
+        swipe.deck = [...view.deck];
+        swipe.history = Object.keys(view.me.votes);
+      }
+      swipe.votes = { ...view.me.votes };
+      swipe.done = Boolean(view.me.done);
+      maybeToastMatches(view);
+      if (view.me.done) {
+        renderShare();
+        return;
+      }
+      if (!animating) renderSwipe();
+      return;
+    }
+
+    if (view.phase === "results") {
+      state.me.r1.votes = view.round === 1 ? { ...view.me.votes } : state.me.r1.votes;
+      if (view.round === 1) {
+        state.partner.r1 = { votes: { ...view.partner.votes }, done: true, deck: view.deck, history: [] };
+        state.me.r1 = { votes: { ...view.me.votes }, done: true, deck: view.deck, history: [] };
+      } else if (view.round === 3) {
+        state.me.r3 = { votes: { ...view.me.votes }, done: true, deck: view.deck, history: [] };
+        state.partner.r3 = { votes: { ...view.partner.votes }, done: true, deck: view.deck, history: [] };
+      } else {
+        state.me.r4 = { votes: { ...view.me.votes }, done: true, deck: view.deck, history: [] };
+        state.partner.r4 = { votes: { ...view.partner.votes }, done: true, deck: view.deck, history: [] };
+      }
+      state.partner.name = view.partner.name;
+      renderResults();
+      return;
+    }
+
+    if (view.phase === "pick") {
+      state.awaitingFinal = view.round !== 2;
+      if (view.me.done) {
+        renderShare();
+        return;
+      }
+      renderPick();
+      return;
+    }
+
+    if (view.phase === "reveal" && view.reveal) {
+      const key = `${view.round}:${view.reveal.id}:${view.revealUntil}`;
+      if (lastRevealKey !== key) {
+        lastRevealKey = key;
+        const item = itemById(view.reveal.id);
+        state.tieNote = view.reveal.tied ? "Het rad besliste tussen de gelijke stand." : "Jullie keuze lag op één lijn.";
+        renderReveal(item, view.reveal);
+        els.revealNextBtn.classList.add("hidden");
+      }
+      return;
+    }
+
+    if (view.phase === "end") {
+      renderEnd();
+    }
+  }
+
+  function maybeToastMatches(view) {
+    if (!view.partner) return;
+    Object.keys(view.me.votes).forEach((id) => {
+      const mine = view.me.votes[id];
+      const theirs = view.partner.votes[id];
+      if ((mine === 1 || mine === 2) && (theirs === 1 || theirs === 2) && !toastedMatches.has(id)) {
+        toastedMatches.add(id);
+        toast(`Match! ${itemById(id)?.name || "Deze kaart"}`);
+      }
+    });
+  }
+
+  async function pollRoom() {
+    const code = localStorage.getItem(ROOM_KEY);
+    if (!code || roomBusy) return;
+    roomBusy = true;
+    try {
+      const view = await roomFetch(`/api/rooms/${code}`);
+      applyRoomView(view);
+    } catch (error) {
+      if (String(error.message).includes("verlopen") || String(error.message).includes("bestaat niet")) {
+        stopPolling();
+        localStorage.removeItem(ROOM_KEY);
+        toast(error.message);
+        renderHome();
+      }
+    } finally {
+      roomBusy = false;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(pollRoom, 1500);
+  }
+
+  function stopPolling() {
+    clearInterval(pollTimer);
+    pollTimer = 0;
+  }
+
+  async function resumeRoom(code) {
+    if (code.length !== 6) {
+      renderHome();
+      return;
+    }
+    try {
+      const view = await roomFetch(`/api/rooms/${code}`);
+      applyRoomView(view);
+      startPolling();
+    } catch {
+      localStorage.setItem(ROOM_KEY, code);
+      els.joinCodeInput.value = code;
+      showScreen("join");
+    }
+  }
+
   function boot() {
+    const roomParam = new URLSearchParams(location.search).get("room");
+    const savedRoom = localStorage.getItem("reis-match-room");
+    if (roomParam || savedRoom) {
+      resumeRoom(sanitizeRoomCode(roomParam || savedRoom));
+      return;
+    }
     applyIncoming();
     if (state.winnerHotel || state.winnerPlace) {
       state.round = 4;
@@ -1263,31 +1515,31 @@
 
   els.homeForm.addEventListener("submit", (event) => {
     event.preventDefault();
+    createRoom();
+  });
+
+  async function createRoom() {
     const name = sanitizeName(els.nameInput.value);
-    if (!name) return;
-    state.filters.maxBudget = Number(els.budgetFilter.value);
-    state.filters.maxFlight = Number(els.flightFilter.value);
-    const pending = state.pendingPlayers || [];
-    if (!state.winnerCountry && !countryDeck().length) {
-      toast("Met deze filters blijft er niets over.");
+    if (!name) {
+      toast("Vul eerst je naam in.");
       return;
     }
-    const matched = pending.find((player) => samePlayer(player, { name }));
-    if (matched) {
-      state.me = matched;
-      state.partner = pending.find((player) => !samePlayer(player, matched)) || null;
-    } else if (!state.me.name || state.me.name !== name) {
-      const partner = pending[0] || (state.partner && !samePlayer(state.partner, { name }) ? state.partner : null);
-      state.me = emptyPlayer(name);
-      state.partner = partner;
-      if (!state.winnerCountry) state.round = 1;
+    state.filters.maxBudget = Number(els.budgetFilter.value);
+    state.filters.maxFlight = Number(els.flightFilter.value);
+    try {
+      const view = await roomFetch("/api/rooms", {
+        name,
+        deviceId: deviceId(),
+        maxBudget: state.filters.maxBudget,
+        maxFlight: state.filters.maxFlight,
+      });
+      localStorage.setItem("reis-match-room", view.code);
+      applyRoomView(view);
+      startPolling();
+    } catch (error) {
+      toast(error.message);
     }
-    state.pendingPlayers = [];
-    state.mode = "share";
-    saveState();
-    if (state.me.r1.done || state.winnerCountry) continueFromState();
-    else showIntro();
-  });
+  }
 
   els.passPhoneBtn.addEventListener("click", () => {
     const name = sanitizeName(els.nameInput.value);
@@ -1338,6 +1590,10 @@
     else advanceRound();
   });
   els.toPickBtn.addEventListener("click", () => {
+    if (state.mode === "room") {
+      roomRequest("continue", {}).then(applyRoomView).catch((error) => toast(error.message));
+      return;
+    }
     if (state.round === 1) state.round = 2;
     else state.awaitingFinal = true;
     if (state.mode === "pass") beginPassRound();
@@ -1372,6 +1628,31 @@
       }
     });
   });
+
+  els.joinOpenBtn.addEventListener("click", () => {
+    els.joinNameInput.value = sanitizeName(els.nameInput.value);
+    showScreen("join");
+  });
+  els.joinBackBtn.addEventListener("click", () => renderHome());
+  els.joinForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = sanitizeRoomCode(els.joinCodeInput.value);
+    const name = sanitizeName(els.joinNameInput.value);
+    if (code.length !== 6 || !name) {
+      toast("Vul de code en je naam in.");
+      return;
+    }
+    try {
+      const view = await roomFetch("/api/rooms/join", { code, name, deviceId: deviceId() });
+      localStorage.setItem(ROOM_KEY, view.code);
+      applyRoomView(view);
+      startPolling();
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+  els.shareJoinBtn.addEventListener("click", () => shareText(els.joinUrl.textContent, "Speel mee met Reis Match.", els.waitStatus));
+  els.copyJoinBtn.addEventListener("click", () => shareText(els.joinUrl.textContent, "", els.waitStatus));
 
   boot();
 })();
