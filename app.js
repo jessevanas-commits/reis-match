@@ -273,7 +273,7 @@
     }
 
     if (state.me.name && !state.me.done && Object.keys(state.me.votes).length) {
-      els.resumeHint.textContent = `Je was bezig als ${state.me.name}. Start opnieuw om verder te swipen.`;
+      els.resumeHint.textContent = `Je was bezig als ${state.me.name}. Tik op start om verder te swipen.`;
     } else if (state.me.done && state.partner) {
       els.resumeHint.textContent = "Jullie resultaten staan klaar. Open de match of speel opnieuw.";
     } else {
